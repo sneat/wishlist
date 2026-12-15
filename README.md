@@ -297,7 +297,7 @@ A simple deployment setup looks like:
    - Set `DIR` to the Astro project directory (usually `../frontend`).
    - Optionally set `ENV=production`.
    - **(Optional)** For custom domain deployments, create `frontend/.env` with:
-     - `PUBLIC_API_URL` - Your backend URL
+     - `PUBLIC_API_URL` - Your backend URL (as reachable from the build host). Leave it as `http://127.0.0.1:8090` if the backend builds the frontend itself (such as when using Cloudflare hosting).
      - `PUBLIC_SITE_URL` - Your frontend URL
 
 4. **Run the backend under a process manager**
