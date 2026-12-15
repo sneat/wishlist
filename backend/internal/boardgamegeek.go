@@ -54,8 +54,13 @@ func (b *Backend) processBGGItems(items []BGGItem) (bool, error) {
 	}
 
 	newItems := make([]*core.Record, 0)
+	seen := make(map[string]bool, len(items))
 
 	for _, item := range items {
+		if !isOnList(item) {
+			continue
+		}
+		seen[item.ObjectID] = true
 		b.Logger().Debug(fmt.Sprintf("Processing %s (%s)", item.Name, item.ObjectID))
 
 		if err = b.RunInTransaction(func(txApp core.App) error {
@@ -79,6 +84,10 @@ func (b *Backend) processBGGItems(items []BGGItem) (bool, error) {
 				newItems = append(newItems, record)
 			}
 			record.Set("is_owned", isOwned)
+			if record.GetBool("deleted") {
+				triggerRebuild = true
+				record.Set("deleted", false)
+			}
 			record.Set("last_modified", item.Status.GetLastModified().Format("2006-01-02 15:04:05.000Z"))
 			if isNewRecord {
 				record.Set("created_at", item.Status.GetLastModified().Format("2006-01-02 15:04:05.000Z"))
@@ -119,7 +128,44 @@ func (b *Backend) processBGGItems(items []BGGItem) (bool, error) {
 		triggerRebuild = true
 	}
 
+	// An empty response is more likely a BGG hiccup than an empty collection. Only remove items when we successfully have a response.
+	if len(seen) > 0 {
+		removed, delErr := b.markRemovedItems(seen)
+		if delErr != nil {
+			return triggerRebuild, delErr
+		}
+		triggerRebuild = triggerRebuild || removed
+	}
+
 	return triggerRebuild, err
+}
+
+// isOnList reports whether a collection item belongs on the site: wishlisted or owned.
+func isOnList(item BGGItem) bool {
+	return item.Status.Wishlist == "1" || item.Status.Own == "1"
+}
+
+// markRemovedItems soft-deletes records whose BGG id is no longer in the collection.
+func (b *Backend) markRemovedItems(seen map[string]bool) (bool, error) {
+	records, err := b.FindRecordsByFilter("items", "deleted = false", "", 0, 0)
+	if err != nil {
+		return false, err
+	}
+
+	removed := false
+	for _, record := range records {
+		if seen[record.GetString("bgg_id")] {
+			continue
+		}
+		b.Logger().Info(fmt.Sprintf("Item removed from BGG %s (%s)", record.GetString("name"), record.GetString("bgg_id")))
+		record.Set("deleted", true)
+		if err := b.Save(record); err != nil {
+			return removed, err
+		}
+		removed = true
+	}
+
+	return removed, nil
 }
 
 // errBGGAccepted signals that BGG returned HTTP 202 (the collection request is being
