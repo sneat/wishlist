@@ -9,6 +9,7 @@ import (
 	"net/url"
 	"sort"
 	"strings"
+	"sync"
 	"time"
 	"unicode"
 
@@ -277,15 +278,28 @@ func (b *Backend) fetchBGOPricingData() ([]*BGOPriceData, error) {
 		return nil, err
 	}
 
+	var (
+		wg  sync.WaitGroup
+		mu  sync.Mutex
+		sem = make(chan struct{}, max(b.bgoConcurrency, 1))
+	)
 	for _, record := range records {
-		if tmpRsp, err := b.fetchBGOPricingDataForID(record.GetString("bgo_id")); err != nil {
-			b.Logger().
-				With("name", record.GetString("name")).
-				Error("Failed to fetch BGO pricing data", "error", err)
-		} else {
+		sem <- struct{}{}
+		wg.Go(func() {
+			defer func() { <-sem }()
+			tmpRsp, err := b.fetchBGOPricingDataForID(record.GetString("bgo_id"))
+			if err != nil {
+				b.Logger().
+					With("name", record.GetString("name")).
+					Error("Failed to fetch BGO pricing data", "error", err)
+				return
+			}
+			mu.Lock()
 			response = append(response, tmpRsp)
-		}
+			mu.Unlock()
+		})
 	}
+	wg.Wait()
 
 	return response, nil
 }

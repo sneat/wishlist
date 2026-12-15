@@ -77,6 +77,7 @@ The backend is configured via a small set of environment variables:
 | `COUNTRY_CODE`   | Yes                  | ISO country code used when looking up prices via Board Game Oracle (e.g. AU).                                                     | `AU`              |
 | `DIR`            | No (but recommended) | Path to the frontend source directory. Used as the starting point for building the frontend with `npm install` / `npm run build`. | `../frontend`     |
 | `ENV`            | No                   | When set to `development`, enables extra development tooling via Outrig.                                                          | `development`     |
+| `BGO_CONCURRENCY` | No                  | Number of Board Game Oracle price requests to run at once. Defaults to 4.                                                         | `8`               |
 
 ### Frontend Environment Variables
 
