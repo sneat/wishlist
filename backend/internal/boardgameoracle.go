@@ -13,7 +13,7 @@ import (
 	"time"
 	"unicode"
 
-	"github.com/pocketbase/pocketbase/core"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
 func (b *Backend) autoPopulateBGOIds() error {

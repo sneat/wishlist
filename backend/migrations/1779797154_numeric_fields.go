@@ -9,14 +9,13 @@
 package migrations
 
 import (
-	"context"
 	"fmt"
 	"strconv"
 	"strings"
 	"time"
 
-	"github.com/pocketbase/pocketbase/core"
-	m "github.com/pocketbase/pocketbase/migrations"
+	"ganigeorgiev.com/pocketbase/pocketbase/core"
+	m "ganigeorgiev.com/pocketbase/pocketbase/migrations"
 )
 
 func init() {
@@ -40,7 +39,7 @@ const (
 
 func numericFieldsUp(app core.App) error {
 	backupName := fmt.Sprintf("pre-numeric-migration-%d.zip", time.Now().Unix())
-	if err := app.CreateBackup(context.Background(), backupName); err != nil {
+	if err := app.CreateBackup(backupName); err != nil {
 		return fmt.Errorf("create backup before migration: %w", err)
 	}
 
