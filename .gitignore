@@ -18,6 +18,9 @@
 
 # Project specific
 wishlist-backend-linux-arm64
+*.bak*
+*-bak
+pb_data
 
 # Frontend public folder
 pb_public
