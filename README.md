@@ -78,6 +78,9 @@ The backend is configured via a small set of environment variables:
 | `DIR`            | No (but recommended) | Path to the frontend source directory. Used as the starting point for building the frontend with `npm install` / `npm run build`. | `../frontend`     |
 | `ENV`            | No                   | When set to `development`, enables extra development tooling via Outrig.                                                          | `development`     |
 | `BGO_CONCURRENCY` | No                  | Number of Board Game Oracle price requests to run at once. Defaults to 4.                                                         | `8`               |
+| `CLOUDFLARE_API_TOKEN` | No             | Deploys each frontend build to Cloudflare. See [Hosting the frontend on Cloudflare](#hosting-the-frontend-on-cloudflare-optional). | `abc123...`       |
+| `CLOUDFLARE_ACCOUNT_ID` | With token    | Cloudflare account to deploy to.                                                                                                  | `0123abcd...`     |
+| `CLOUDFLARE_DOMAIN` | No                | Custom domain for the Cloudflare Worker. Its DNS zone must be on Cloudflare.                                                      | `wishlist.example.com` |
 
 ### Frontend Environment Variables
 
@@ -261,6 +264,14 @@ In a production deployment, treat this as an internal tool:
 - Restrict access via your reverse proxy (authentication / IP allowlists), or
 - Expose it only on a private network.
 
+If the frontend is hosted on Cloudflare, the backend needs no public route at all. To reach the admin UI privately with [Tailscale](https://tailscale.com):
+
+```bash
+sudo tailscale serve --bg 8090
+```
+
+Then open `https://<host>.<tailnet>.ts.net/_/` from any device on your tailnet.
+
 You can use the admin UI to inspect data in the `items` collection and to view logs if you need to debug issues on a live system.
 
 ## Deployment
@@ -305,6 +316,25 @@ The backend will:
 - Serve the built frontend and API from the same process.
 - Keep syncing BGG data and Board Game Oracle prices according to its schedule.
 
+### Hosting the frontend on Cloudflare (optional)
+
+The frontend is a static site. If Cloudflare credentials are set, the backend uploads every build to Cloudflare Workers, so the backend doesn't need to be public.
+
+1. In the Cloudflare dashboard, go to **My Profile → API Tokens → Create Token** and use the **Edit Cloudflare Workers** template.
+2. Copy your **Account ID** from the account home page.
+3. Set both for the backend:
+
+   ```bash
+   export CLOUDFLARE_API_TOKEN="your_token"
+   export CLOUDFLARE_ACCOUNT_ID="your_account_id"
+   ```
+
+4. Restart the backend. After the next frontend build, the site is live at `https://wishlist.<your-subdomain>.workers.dev`.
+
+To use your own domain, also set `CLOUDFLARE_DOMAIN` (its DNS zone must be on Cloudflare, with no existing record for that name). The `workers.dev` address is then turned off.
+
+To rename the Worker, change `name` in `frontend/wrangler.jsonc`.
+
 ## Troubleshooting
 
 ### Viewing logs
@@ -321,7 +351,7 @@ The backend logs via PocketBase’s logger.
     - `Syncing BGG wishlist completed`
     - `Syncing BGO prices completed.`
     - `Country code not set, skipping BGO price sync`
-    - `Failed to build frontend (npm install)` / `Failed to build frontend (npm run build)`
+    - `Failed to build frontend (npm ci)` / `Failed to run frontend script (npm run build)`
     - `Failed to auto-populate Board Game Oracle ID`
 
 - **Via PocketBase admin**:
@@ -364,8 +394,8 @@ Watching logs (either in the terminal or via the PocketBase admin) is the easies
   - Symptom: data in PocketBase looks updated, but the UI does not change.
   - Fix:
     - Check logs (terminal or admin) for messages like:
-      - `Failed to build frontend (npm install)`
-      - `Failed to build frontend (npm run build)`
+      - `Failed to build frontend (npm ci)`
+      - `Failed to run frontend script (npm run build)`
       - `no valid frontend directory found`
     - Ensure:
       - `DIR` points at the Astro project (for example `../frontend`).

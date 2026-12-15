@@ -68,8 +68,14 @@ func (b *Backend) buildFrontend(mode buildMode) error {
 		return err
 	}
 
-	if err := b.runAstroBuild(); err != nil {
+	if err := b.runNpm("build"); err != nil {
 		return err
+	}
+
+	if b.deployCF {
+		if err := b.runNpm("deploy"); err != nil {
+			return err
+		}
 	}
 
 	b.Logger().
@@ -165,14 +171,14 @@ func (b *Backend) ensureDependencies(mode buildMode) error {
 	return nil
 }
 
-func (b *Backend) runAstroBuild() error {
-	cmd := exec.Command("npm", "run", "build")
+func (b *Backend) runNpm(script string) error {
+	cmd := exec.Command("npm", "run", script)
 	cmd.Dir = b.buildDir
 
 	if output, err := cmd.CombinedOutput(); err != nil {
 		b.Logger().
 			With("error", err, "output", string(output)).
-			Error("Failed to build frontend (npm run build)")
+			Error("Failed to run frontend script (npm run " + script + ")")
 		return err
 	}
 

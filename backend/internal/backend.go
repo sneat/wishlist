@@ -22,6 +22,7 @@ type Backend struct {
 	buildDir       string
 	bggAuthToken   string
 	bgoConcurrency int
+	deployCF       bool
 }
 
 // BackendOption configures Backend.
@@ -66,6 +67,13 @@ func WithBGGAuthToken(token string) BackendOption {
 func WithBGOConcurrency(n int) BackendOption {
 	return func(b *Backend) {
 		b.bgoConcurrency = n
+	}
+}
+
+// WithCloudflareDeploy deploys each frontend build to Cloudflare.
+func WithCloudflareDeploy(enabled bool) BackendOption {
+	return func(b *Backend) {
+		b.deployCF = enabled
 	}
 }
 
