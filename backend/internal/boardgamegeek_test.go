@@ -103,3 +103,20 @@ func TestBGGItemToFields_KnownItem(t *testing.T) {
 		t.Errorf("name = %q, want \"7 Wonders (Second Edition)\"", got)
 	}
 }
+
+func TestIsOnList(t *testing.T) {
+	cases := []struct {
+		status BGGStatus
+		want   bool
+	}{
+		{BGGStatus{Wishlist: "1"}, true},
+		{BGGStatus{Own: "1"}, true},
+		{BGGStatus{PrevOwned: "1"}, false},
+		{BGGStatus{}, false},
+	}
+	for _, c := range cases {
+		if got := isOnList(BGGItem{Status: c.status}); got != c.want {
+			t.Errorf("isOnList(%+v) = %v, want %v", c.status, got, c.want)
+		}
+	}
+}
