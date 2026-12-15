@@ -16,11 +16,12 @@ import (
 type Backend struct {
 	*pocketbase.PocketBase
 
-	username     string
-	password     string
-	countryCode  string
-	buildDir     string
-	bggAuthToken string
+	username       string
+	password       string
+	countryCode    string
+	buildDir       string
+	bggAuthToken   string
+	bgoConcurrency int
 }
 
 // BackendOption configures Backend.
@@ -58,6 +59,13 @@ func WithBuildDir(buildDir string) BackendOption {
 func WithBGGAuthToken(token string) BackendOption {
 	return func(b *Backend) {
 		b.bggAuthToken = token
+	}
+}
+
+// WithBGOConcurrency sets how many Board Game Oracle price requests run at once.
+func WithBGOConcurrency(n int) BackendOption {
+	return func(b *Backend) {
+		b.bgoConcurrency = n
 	}
 }
 

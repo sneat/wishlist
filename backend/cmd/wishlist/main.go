@@ -4,6 +4,7 @@ import (
 	"fmt"
 	"log"
 	"os"
+	"strconv"
 
 	"github.com/outrigdev/outrig"
 	"github.com/sneat/wishlist/backend/internal"
@@ -26,6 +27,10 @@ func main() {
 	countryCode := os.Getenv("COUNTRY_CODE")
 	buildDir := os.Getenv("DIR")
 	bggAuthToken := os.Getenv("BGG_AUTH_TOKEN")
+	bgoConcurrency, err := strconv.Atoi(os.Getenv("BGO_CONCURRENCY"))
+	if err != nil || bgoConcurrency < 1 {
+		bgoConcurrency = 4
+	}
 
 	backend := internal.NewBackend(
 		internal.WithUsername(username),
@@ -33,6 +38,7 @@ func main() {
 		internal.WithCountryCode(countryCode),
 		internal.WithBuildDir(buildDir),
 		internal.WithBGGAuthToken(bggAuthToken),
+		internal.WithBGOConcurrency(bgoConcurrency),
 	)
 
 	if err := backend.Start(); err != nil {
