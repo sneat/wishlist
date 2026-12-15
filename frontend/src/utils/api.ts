@@ -30,7 +30,11 @@ const API_BASE_URL = import.meta.env.PUBLIC_API_URL || 'http://127.0.0.1:8090';
 const BGO_LOCALE = import.meta.env.PUBLIC_BGO_LOCALE || 'en-AU';
 
 export async function fetchWishlist(): Promise<BoardGame[]> {
-    const response = await fetch(`${API_BASE_URL}/api/v1/bgg-wishlist`);
+    const url = `${API_BASE_URL}/api/v1/bgg-wishlist`;
+    const response = await fetch(url);
+    if (!response.ok) {
+        throw new Error(`Wishlist API returned ${response.status} from ${url}`);
+    }
     const data = await response.json();
 
     return data.map((item: any) => ({
