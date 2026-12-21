@@ -11,6 +11,7 @@ It periodically syncs your wishlist and owned games from BGG, looks up prices fr
 - **Owned games view** – Browse the games you already own alongside your wishlist.
 - **Australian price lookup** – Fetches current prices from retailers indexed by Board Game Oracle so you can see where a game is cheapest in Australia.
 - **Highlights new activity** – Clearly marks new wishlist additions and recently purchased games so you can see what’s changed since you last checked.
+- **Price alert emails** – Emails you when a game you don't own becomes unusually cheap, with a link to the store.
 - **Automatic background sync** – Periodically refreshes your wishlist and pricing data so the view stays up to date without manual imports.
 
 ## Project Structure
@@ -81,6 +82,7 @@ The backend is configured via a small set of environment variables:
 | `CLOUDFLARE_API_TOKEN` | No             | Deploys each frontend build to Cloudflare. See [Hosting the frontend on Cloudflare](#hosting-the-frontend-on-cloudflare-optional). | `abc123...`       |
 | `CLOUDFLARE_ACCOUNT_ID` | With token    | Cloudflare account to deploy to.                                                                                                  | `0123abcd...`     |
 | `CLOUDFLARE_DOMAIN` | No                | Custom domain for the Cloudflare Worker. Its DNS zone must be on Cloudflare.                                                      | `wishlist.example.com` |
+| `ALERT_EMAIL`    | No                   | Overrides who gets [price alert emails](#price-alert-emails-optional). Set to `off` to stop all emails.                          | `me@example.com`  |
 
 ### Frontend Environment Variables
 
@@ -145,7 +147,7 @@ The backend listens on:
 It:
 
 - Exposes the wishlist API at `/api/v1/bgg-wishlist`.
-- Schedules daily sync jobs to:
+- Schedules sync jobs, daily at 00:00 UTC and on startup, to:
   - Pull your wishlist / owned games from BGG.
   - Fetch prices from Board Game Oracle for the configured `COUNTRY_CODE`.
 - Triggers a frontend rebuild whenever data changes, using the Astro project under `DIR`.
@@ -182,6 +184,8 @@ Astro’s dev server (by default `http://localhost:4321`) will call the backend 
 Make sure the backend is running before you start interacting with the UI.
 
 ## Running in Production
+
+Database migrations run on startup. If an upgrade includes any, the backend first saves a backup to `pb_data/backups/pre-migration-<timestamp>.zip`, and won't start if that fails. You can restore it from **Settings → Backups** in the PocketBase admin UI. Old backups aren't deleted automatically.
 
 In production, you typically:
 
@@ -335,6 +339,62 @@ To use your own domain, also set `CLOUDFLARE_DOMAIN` (its DNS zone must be on Cl
 
 To rename the Worker, change `name` in `frontend/wrangler.jsonc`.
 
+## Price alert emails (optional)
+
+After each sync, the backend can email you about games you don't own that have become unusually cheap. Each alert shows the price, a link to the store, and the prices it was compared with.
+
+### Set up
+
+1. In the PocketBase admin UI, go to **Settings → Mail settings**. Set the sender address, turn on the SMTP server and enter your provider's details. For [Resend](https://resend.com/docs/send-with-smtp):
+
+   | Setting | Value |
+   |---|---|
+   | Host | `smtp.resend.com` |
+   | Port | `465` |
+   | TLS encryption | Always |
+   | Username | `resend` |
+   | Password | Your Resend API key |
+   | Sender address | An address on a domain you've verified with Resend |
+
+2. Open the `alert_settings` collection, edit its only record and set `email`.
+
+The first email includes every game that is already cheap enough. A rule only applies once a game has enough price history to cover its window, so newly released games may not alert at first.
+
+### Settings
+
+Edit these in the `alert_settings` record. Changes apply from the next sync.
+
+| Field | Default | Description |
+|---|---|---|
+| `enabled` | on | Turns all emails on or off. |
+| `email` | empty | Who gets the emails. Nothing is sent while this is empty. |
+| `drop_percent` | 25 | Alert when the price is this far below its median. `0` turns this rule off. |
+| `baseline_days` | 90 | Days used for the median, from 7 to 365. In a short window, a sale soon becomes the usual price. |
+| `low_months` | 6 | Alert when the price is the lowest in this many months, up to 12, and still below its median. `0` turns this rule off. |
+| `low_margin_percent` | 5 | How far below the previous low the price must be. |
+| `min_saving` | 10 | Minimum saving, in your currency, for either rule. `0` means no minimum. |
+| `repeat_drop_percent` | 5 | Alert again if the price falls this much further, and by at least `min_saving`. `0` turns this off. |
+| `repeat_days` | 30 | Alert again after this many days if the game is still cheap. `0` turns this off. A new sale after the price has gone back up always alerts. |
+| `max_price` | 0 | Ignore games above this price. `0` means no limit. |
+| `lowest_priority` | 5 | Lowest BGG wishlist priority to include. 1 is "must have" and 5 is the lowest. |
+| `failure_runs` | 2 | Email you after this many failed syncs in a row. `0` turns this off. |
+
+The backend manages `failed_runs`, `last_error` and `failure_sent_at` itself.
+
+`ALERT_EMAIL` overrides these settings: an address replaces `email`, and `off` stops all emails. `enabled` must still be on.
+
+### Failure emails
+
+You also get an email when syncing fails repeatedly, then a reminder every 7 days until it works. A sync has failed if:
+
+- BoardGameGeek can't be reached or returns no games.
+- Fewer than half of your priced games get a price back.
+- Games qualify for an alert, but no store offers can be fetched.
+- The alert email can't be sent.
+- `BGG_USERNAME` or `COUNTRY_CODE` isn't set.
+
+You won't get an email if email itself is broken or the backend isn't running. Check `failed_runs` and `last_error` in the `alert_settings` record, or use an uptime monitor.
+
 ## Troubleshooting
 
 ### Viewing logs
@@ -350,7 +410,7 @@ The backend logs via PocketBase’s logger.
   - You’ll see messages such as:
     - `Syncing BGG wishlist completed`
     - `Syncing BGO prices completed.`
-    - `Country code not set, skipping BGO price sync`
+    - `country code not set, skipping BGO price sync`
     - `Failed to build frontend (npm ci)` / `Failed to run frontend script (npm run build)`
     - `Failed to auto-populate Board Game Oracle ID`
 
@@ -373,7 +433,7 @@ Watching logs (either in the terminal or via the PocketBase admin) is the easies
 ### Common issues
 
 - **Country code not set**
-  - Symptom: logs show `Country code not set, skipping BGO price sync`.
+  - Symptom: logs show `country code not set, skipping BGO price sync`.
   - Fix: set `COUNTRY_CODE` (e.g. `AU`) before starting the backend.
 
 - **Missing or incorrect `bgo_id` (no price data)**

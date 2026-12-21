@@ -12,11 +12,11 @@ import (
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 )
 
-func (b *Backend) syncBGGWishlist() bool {
-	var triggerRebuild bool
+// syncBGGWishlist updates items from BoardGameGeek.
+// It returns whether a frontend rebuild is required, even if it also returns an error.
+func (b *Backend) syncBGGWishlist() (bool, error) {
 	if b.username == "" {
-		b.Logger().Error("No BGG username provided.")
-		return triggerRebuild
+		return false, errors.New("no BGG username provided")
 	}
 
 	start := time.Now()
@@ -24,16 +24,17 @@ func (b *Backend) syncBGGWishlist() bool {
 
 	items, err := b.FetchBGGWishlistItems()
 	if err != nil {
-		b.Logger().Error("Failed to fetch BGG wishlist items", "error", err)
-		return triggerRebuild
+		return false, fmt.Errorf("failed to fetch BGG wishlist items: %w", err)
+	}
+	if len(items) == 0 {
+		return false, errors.New("BGG returned no items")
 	}
 
 	b.Logger().With("items", len(items)).Info("Fetched BGG wishlist items.")
 
-	triggerRebuild, err = b.processBGGItems(items)
+	triggerRebuild, err := b.processBGGItems(items)
 	if err != nil {
-		b.Logger().Error("Failed to process BGG items", "error", err)
-		return triggerRebuild
+		return triggerRebuild, fmt.Errorf("failed to process BGG items: %w", err)
 	}
 
 	b.Logger().
@@ -41,7 +42,7 @@ func (b *Backend) syncBGGWishlist() bool {
 		With("count", len(items)).
 		Info("Syncing BGG wishlist items completed.")
 
-	return triggerRebuild
+	return triggerRebuild, nil
 }
 
 // processBGGItems processes the BGG items and updates the database.
@@ -137,7 +138,7 @@ func (b *Backend) processBGGItems(items []BGGItem) (bool, error) {
 		triggerRebuild = triggerRebuild || removed
 	}
 
-	return triggerRebuild, err
+	return triggerRebuild, nil
 }
 
 // isOnList reports whether a collection item belongs on the site: wishlisted or owned.

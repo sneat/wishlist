@@ -40,6 +40,7 @@ func main() {
 		internal.WithBGGAuthToken(bggAuthToken),
 		internal.WithBGOConcurrency(bgoConcurrency),
 		internal.WithCloudflareDeploy(os.Getenv("CLOUDFLARE_API_TOKEN") != ""),
+		internal.WithAlertEmail(os.Getenv("ALERT_EMAIL")),
 	)
 
 	if err := backend.Start(); err != nil {

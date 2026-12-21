@@ -2,6 +2,8 @@ package internal
 
 import (
 	"encoding/json"
+	"fmt"
+	"strings"
 	"testing"
 	"time"
 )
@@ -61,5 +63,93 @@ func TestCompactPriceHistory_DropsZerosAndRounds(t *testing.T) {
 	}
 	if got[2].Date != "2026-03-04" || got[2].Price != 83 {
 		t.Errorf("point 2 = %+v, want {Date:2026-03-04, Price:83}", got[2])
+	}
+}
+
+func TestMergeBGOResponses(t *testing.T) {
+	const summary = `{"result":{"data":{"id":"sum1","latest":{"min":80}}}}`
+	const year = `{"result":{"data":[{"dt":"2026-01-04T00:00:00.000Z","min":70},{"dt":"2026-01-11T00:00:00.000Z","min":71}]}}`
+
+	for _, tc := range []struct {
+		name, first string
+		wantHistory int
+	}{
+		{"all present", `{"result":{"data":[{"dt":"2026-03-01T00:00:00.000Z","min":80}]}}`, 1},
+		{"no recent history", `{"result":{"data":[]}}`, 0},
+		{"recent history failed", `{"error":{"message":"nope"}}`, 0},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			var responses []BGOPriceResponse
+			body := "[" + tc.first + "," + summary + "," + year + "]"
+			if err := json.Unmarshal([]byte(body), &responses); err != nil {
+				t.Fatal(err)
+			}
+
+			got := mergeBGOResponses(responses, "abc")
+
+			if len(got.History) != tc.wantHistory {
+				t.Errorf("history has %d points, want %d", len(got.History), tc.wantHistory)
+			}
+			if len(got.YearHistory) != 2 {
+				t.Errorf("year history has %d points, want 2", len(got.YearHistory))
+			}
+			if got.PriceSummary.ID != "sum1" || got.PriceSummary.BgoId != "abc" {
+				t.Errorf("summary = %+v, want ID sum1 and BgoId abc", got.PriceSummary)
+			}
+		})
+	}
+}
+
+func offerJSON(id, availability string, price float64) string {
+	return fmt.Sprintf(
+		`{"id":%q,"availability":%q,"currency":"AUD","price":%v,"merchant":{"name":"Store %s"}}`,
+		id, availability, price, id,
+	)
+}
+
+func offersBody(offers ...string) string {
+	return `[{"result":{"data":{"region":"au","items":[` + strings.Join(offers, ",") + `]}}}]`
+}
+
+func TestCheapestInStock(t *testing.T) {
+	got, err := cheapestInStock([]byte(offersBody(
+		offerJSON("a", "out_of_stock", 40),
+		offerJSON("b", "preorder", 45),
+		offerJSON("c", "in_stock", 60),
+		offerJSON("d", "in_stock", 55),
+		offerJSON("e", "in_stock", 0),
+	)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := BGOOffer{ID: "d", Store: "Store d", Currency: "AUD", Price: 55}
+	if got == nil || *got != want {
+		t.Errorf("got %+v, want %+v", got, want)
+	}
+
+	got, err = cheapestInStock([]byte(offersBody(offerJSON("a", "out_of_stock", 40))))
+	if got != nil || err != nil {
+		t.Errorf("nothing in stock: got %+v, %v, want nil, nil", got, err)
+	}
+
+	got, err = cheapestInStock([]byte(offersBody()))
+	if got != nil || err != nil {
+		t.Errorf("no offers: got %+v, %v, want nil, nil", got, err)
+	}
+
+	for _, body := range []string{
+		`[{"error":{}}]`,
+		`[]`,
+		`<html>`,
+		// These would otherwise look like "nothing in stock" if the format changed.
+		`[{"result":{"data":{"offers":[]}}}]`,
+		offersBody(offerJSON("a", "InStock", 55)),
+		offersBody(`{"id":"a","stock":"in_stock","price":55}`),
+		offersBody(`{"id":"a","availability":"in_stock","amount":55}`),
+		offersBody(`{"offer_id":"a","availability":"in_stock","price":55}`),
+	} {
+		if _, err := cheapestInStock([]byte(body)); err == nil {
+			t.Errorf("%s: want an error", body)
+		}
 	}
 }

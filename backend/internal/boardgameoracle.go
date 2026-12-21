@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"io"
 	"math"
+	"net/http"
 	"net/url"
 	"sort"
 	"strings"
@@ -157,26 +158,41 @@ func sanitiseName(name string) string {
 	return strings.TrimSpace(builder.String())
 }
 
-func (b *Backend) syncBGOPrices() bool {
-	var triggerRebuild bool
+// syncBGOPrices updates prices from Board Game Oracle, then sends any price alerts.
+// It returns whether a frontend rebuild is required, even if it also returns an error.
+func (b *Backend) syncBGOPrices() (bool, error) {
 	if b.countryCode == "" {
-		b.Logger().Error("Country code not set, skipping BGO price sync")
-		return triggerRebuild
+		return false, errors.New("country code not set, skipping BGO price sync")
 	}
 
 	start := time.Now()
 	b.Logger().Info("Syncing BGO prices.")
 
-	prices, err := b.fetchBGOPricingData()
+	priced, err := b.FindRecordsByFilter("items", "bgo_id != '' && deleted = false && price > 0", "", 0, 0)
 	if err != nil {
-		b.Logger().Error("Failed to sync BGO prices", "error", err)
-		return triggerRebuild
+		return false, err
 	}
 
-	triggerRebuild, err = b.processBGOPrices(prices)
+	prices, err := b.fetchBGOPricingData()
 	if err != nil {
-		b.Logger().Error("Failed to process BGO prices", "error", err)
-		return triggerRebuild
+		return false, fmt.Errorf("failed to fetch BGO prices: %w", err)
+	}
+
+	fetched := make(map[string]bool, len(prices))
+	for _, data := range prices {
+		fetched[data.PriceSummary.BgoId] = true
+	}
+	received := 0
+	for _, record := range priced {
+		if fetched[record.GetString("bgo_id")] {
+			received++
+		}
+	}
+	coverageErr := checkPriceCoverage(len(priced), received)
+
+	triggerRebuild, err := b.processBGOPrices(prices)
+	if err != nil {
+		return triggerRebuild, fmt.Errorf("failed to process BGO prices: %w", err)
 	}
 
 	b.Logger().
@@ -184,7 +200,7 @@ func (b *Backend) syncBGOPrices() bool {
 		With("count", len(prices)).
 		Info("Syncing BGO prices completed.")
 
-	return triggerRebuild
+	return triggerRebuild, errors.Join(coverageErr, b.sendPriceAlerts(prices, time.Now()))
 }
 
 // processBGOPrices processes the BGO prices and updates the records.
@@ -305,7 +321,7 @@ func (b *Backend) fetchBGOPricingData() ([]*BGOPriceData, error) {
 }
 
 func (b *Backend) fetchBGOPricingDataForID(bgoId string) (*BGOPriceData, error) {
-	u, err := url.Parse("https://www.boardgameoracle.com/api/trpc/pricehistory.list,pricestats.get")
+	u, err := url.Parse("https://www.boardgameoracle.com/api/trpc/pricehistory.list,pricestats.get,pricehistory.list")
 	if err != nil {
 		return nil, errors.New("failed to generate BGO pricing URL")
 	}
@@ -330,6 +346,11 @@ func (b *Backend) fetchBGOPricingDataForID(bgoId string) (*BGOPriceData, error) 
 	requestData["1"] = BgoPriceRequestData{
 		Region: region,
 		Key:    bgoId,
+	}
+	requestData["2"] = BgoPriceRequestData{
+		Region: region,
+		Key:    bgoId,
+		Range:  "1y",
 	}
 
 	encodedData, err := json.Marshal(requestData)
@@ -358,26 +379,132 @@ func (b *Backend) fetchBGOPricingDataForID(bgoId string) (*BGOPriceData, error) 
 		return nil, err
 	}
 
-	// The batch returns two results — one carrying the summary (pricestats.get),
-	// one carrying the history array (pricehistory.list). Merge them into one.
-	merged := &BGOPriceData{}
-	for i := range responses {
-		res := &responses[i].Result
-		if res.PriceSummary.ID != "" {
-			res.PriceSummary.BgoId = bgoId
-			merged.PriceSummary = res.PriceSummary
-		}
-		if len(res.History) > 0 {
-			merged.History = res.History
-		}
-	}
-
+	merged := mergeBGOResponses(responses, bgoId)
 	if merged.PriceSummary.ID == "" {
 		b.Logger().With("response", responses).Error("No price summary found in response")
 		return nil, errors.New("no price summary found in response")
 	}
 
 	return merged, nil
+}
+
+// mergeBGOResponses combines the batch's results: recent daily history, the summary,
+// then a year of weekly history. The two histories look alike, so order tells them apart.
+func mergeBGOResponses(responses []BGOPriceResponse, bgoID string) *BGOPriceData {
+	merged := &BGOPriceData{}
+	for i := range responses {
+		res := &responses[i].Result
+		if res.PriceSummary.ID != "" {
+			merged.PriceSummary = res.PriceSummary
+			merged.PriceSummary.BgoId = bgoID
+		}
+		switch i {
+		case 0:
+			merged.History = res.History
+		case 2:
+			merged.YearHistory = res.History
+		}
+	}
+	return merged
+}
+
+// BGOOffer is a store's current offer for a game.
+type BGOOffer struct {
+	// ID identifies the offer in Board Game Oracle's store links.
+	ID string
+	// Store is the store's name.
+	Store string
+	// Currency is the ISO currency code of the price.
+	Currency string
+	// Price is the store's price, excluding shipping.
+	Price float64
+}
+
+// fetchCheapestOffer returns the cheapest in-stock offer for a game, or nil if there is none.
+func (b *Backend) fetchCheapestOffer(bgoID string) (*BGOOffer, error) {
+	input, err := json.Marshal(map[string]any{
+		"0": map[string]string{"region": strings.ToLower(b.countryCode), "key": bgoID},
+	})
+	if err != nil {
+		return nil, fmt.Errorf("failed to encode offer request data: %w", err)
+	}
+
+	q := url.Values{"batch": {"1"}, "input": {string(input)}}
+	resp, err := httpClient.Get("https://www.boardgameoracle.com/api/trpc/price.list?" + q.Encode())
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("offer request returned %s", resp.Status)
+	}
+
+	body, err := io.ReadAll(resp.Body)
+	if err != nil {
+		return nil, err
+	}
+
+	return cheapestInStock(body)
+}
+
+func cheapestInStock(body []byte) (*BGOOffer, error) {
+	var responses []struct {
+		Result *struct {
+			Data struct {
+				Items *[]struct {
+					ID           string  `json:"id"`
+					Availability string  `json:"availability"`
+					Currency     string  `json:"currency"`
+					Price        float64 `json:"price"`
+					Merchant     struct {
+						Name string `json:"name"`
+					} `json:"merchant"`
+				} `json:"items"`
+			} `json:"data"`
+		} `json:"result"`
+	}
+	if err := json.Unmarshal(body, &responses); err != nil {
+		return nil, err
+	}
+	if len(responses) == 0 || responses[0].Result == nil || responses[0].Result.Data.Items == nil {
+		return nil, errors.New("no offer list found in response")
+	}
+
+	// If the format changes, report it rather than treating every game as out of stock.
+	var (
+		cheapest *BGOOffer
+		readable bool
+	)
+	items := *responses[0].Result.Data.Items
+	for _, item := range items {
+		switch item.Availability {
+		case "out_of_stock", "backorder", "preorder":
+			readable = true
+			continue
+		case "in_stock":
+			if item.ID == "" || item.Price <= 0 {
+				continue
+			}
+			readable = true
+		default:
+			continue
+		}
+		if cheapest == nil || item.Price < cheapest.Price {
+			cheapest = &BGOOffer{
+				ID:       item.ID,
+				Store:    item.Merchant.Name,
+				Currency: item.Currency,
+				Price:    item.Price,
+			}
+		}
+	}
+
+	if len(items) > 0 && !readable {
+		return nil, errors.New("offer format not recognised")
+	}
+
+	return cheapest, nil
 }
 
 // BGOSuggestion represents an individual item being suggested.
@@ -430,12 +557,14 @@ type BGOPricePoint struct {
 // BGOPriceData holds a game's BGO price data. When unmarshalling a single tRPC
 // result, `data` is either a price-history array (pricehistory.list) or a summary
 // object (pricestats.get), and UnmarshalJSON routes each into the matching field;
-// fetchBGOPricingDataForID then merges the batch's two results into one value.
+// fetchBGOPricingDataForID then merges the batch's results into one value.
 type BGOPriceData struct {
 	// PriceSummary of the board game.
 	PriceSummary BGOPriceSummary
-	// History is the price history of the board game.
+	// History is the last 3 months of daily prices.
 	History []BGOPricePoint
+	// YearHistory is the last year of weekly prices.
+	YearHistory []BGOPricePoint
 }
 
 func (d *BGOPriceData) UnmarshalJSON(data []byte) error {
@@ -449,7 +578,7 @@ func (d *BGOPriceData) UnmarshalJSON(data []byte) error {
 		return nil
 	}
 
-	// The batched request hits two endpoints sharing this result shape:
+	// The batched request hits endpoints sharing this result shape:
 	// pricehistory.list returns `data` as an array of price points, while
 	// pricestats.get returns `data` as a summary object. Branch on the first
 	// byte to route each into the matching field.
