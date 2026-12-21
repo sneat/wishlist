@@ -1,10 +1,4 @@
 // Numeric schema fields migration.
-//
-// BEFORE RUNNING THIS MIGRATION IN PRODUCTION: take a manual filesystem snapshot —
-// e.g. `cp -r pb_data pb_data.bak` — as belt-and-suspenders insurance. The migration
-// itself writes an automatic snapshot to pb_data/backups/pre-numeric-migration-*.zip
-// and runs the schema swap + backfill inside a single SQLite transaction, but a manual
-// copy makes recovery trivial if anything wedges PocketBase itself.
 
 package migrations
 
@@ -12,7 +6,6 @@ import (
 	"fmt"
 	"strconv"
 	"strings"
-	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase/core"
 	m "ganigeorgiev.com/pocketbase/pocketbase/migrations"
@@ -38,11 +31,6 @@ const (
 )
 
 func numericFieldsUp(app core.App) error {
-	backupName := fmt.Sprintf("pre-numeric-migration-%d.zip", time.Now().Unix())
-	if err := app.CreateBackup(backupName); err != nil {
-		return fmt.Errorf("create backup before migration: %w", err)
-	}
-
 	return app.RunInTransaction(func(txApp core.App) error {
 		collection, err := txApp.FindCollectionByNameOrId("items")
 		if err != nil {

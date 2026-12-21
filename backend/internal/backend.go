@@ -1,8 +1,10 @@
 package internal
 
 import (
+	"errors"
 	"net/http"
 	"os"
+	"time"
 
 	"ganigeorgiev.com/pocketbase/pocketbase"
 	"ganigeorgiev.com/pocketbase/pocketbase/apis"
@@ -23,6 +25,7 @@ type Backend struct {
 	bggAuthToken   string
 	bgoConcurrency int
 	deployCF       bool
+	alertEmail     string
 }
 
 // BackendOption configures Backend.
@@ -77,6 +80,14 @@ func WithCloudflareDeploy(enabled bool) BackendOption {
 	}
 }
 
+// WithAlertEmail overrides who gets price alerts. "off" turns alerts off, and an empty
+// value leaves it to the PocketBase settings.
+func WithAlertEmail(value string) BackendOption {
+	return func(b *Backend) {
+		b.alertEmail = value
+	}
+}
+
 // NewBackend creates a new backend application. You must call Start() to start the application.
 func NewBackend(opts ...BackendOption) *Backend {
 	backend := &Backend{
@@ -86,6 +97,8 @@ func NewBackend(opts ...BackendOption) *Backend {
 	for _, opt := range opts {
 		opt(backend)
 	}
+
+	backupBeforeMigrations(backend)
 
 	migratecmd.MustRegister(backend, backend.RootCmd, migratecmd.Config{
 		Automigrate: false,
@@ -156,8 +169,17 @@ func NewBackend(opts ...BackendOption) *Backend {
 }
 
 func (b *Backend) runJobs() {
-	triggerBGGRebuild := b.syncBGGWishlist()
-	triggerBGORebuild := b.syncBGOPrices()
+	triggerBGGRebuild, bggErr := b.syncBGGWishlist()
+	if bggErr != nil {
+		b.Logger().Error("Failed to sync BGG wishlist", "error", bggErr)
+	}
+	triggerBGORebuild, bgoErr := b.syncBGOPrices()
+	if bgoErr != nil {
+		b.Logger().Error("Failed to sync BGO prices", "error", bgoErr)
+	}
+	if err := b.recordSyncResult(errors.Join(bggErr, bgoErr), time.Now()); err != nil {
+		b.Logger().Error("Failed to record sync result", "error", err)
+	}
 
 	// Fetch thing details for up to 50 items that need it
 	triggerDetailsRebuild := false
