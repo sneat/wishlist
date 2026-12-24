@@ -8,36 +8,21 @@ import (
 	"golang.org/x/net/html"
 )
 
-// sanitizeHTML sanitizes HTML content or converts plain text newlines to HTML.
+// sanitizeHTML converts plain text newlines to HTML, then removes all but basic formatting tags.
 func sanitizeHTML(html string) string {
-	// Check if the description contains HTML tags
 	hasHTML := strings.Contains(html, "<") && strings.Contains(html, ">")
-
-	if hasHTML {
-		// Create custom policy for HTML content
-		p := bluemonday.NewPolicy()
-
-		// Allow safe formatting tags
-		p.AllowElements("b", "i", "em", "strong", "br", "p", "ul", "ol", "li")
-
-		// Sanitize and return
-		return p.Sanitize(html)
+	if !hasHTML {
+		html = strings.TrimSpace(html)
+		html = strings.ReplaceAll(html, "\n\n", "</p><p>")
+		html = strings.ReplaceAll(html, "\n", "<br>")
+		html = "<p>" + html + "</p>"
 	}
 
-	// Plain text: convert newlines to <br> tags
-	// First, trim leading/trailing whitespace
-	text := strings.TrimSpace(html)
+	// Sanitize last: the tags added above can complete an unclosed tag in the text.
+	p := bluemonday.NewPolicy()
+	p.AllowElements("b", "i", "em", "strong", "br", "p", "ul", "ol", "li")
 
-	// Replace multiple consecutive newlines with paragraph breaks
-	text = strings.ReplaceAll(text, "\n\n", "</p><p>")
-
-	// Replace single newlines with <br>
-	text = strings.ReplaceAll(text, "\n", "<br>")
-
-	// Wrap in paragraph tags
-	text = "<p>" + text + "</p>"
-
-	return text
+	return p.Sanitize(html)
 }
 
 // truncateHTML truncates HTML content to fit within maxLen characters while ensuring valid HTML structure.

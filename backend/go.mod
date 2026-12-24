@@ -7,7 +7,7 @@ require (
 	ganigeorgiev.com/pocketbase/pocketbase v0.43.1
 	github.com/microcosm-cc/bluemonday v1.0.27
 	github.com/outrigdev/outrig v0.9.1
-	golang.org/x/net v0.63.0
+	golang.org/x/net v0.64.0
 )
 
 require (

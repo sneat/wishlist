@@ -105,8 +105,10 @@ func NewBackend(opts ...BackendOption) *Backend {
 	})
 
 	backend.PocketBase.OnServe().BindFunc(func(se *core.ServeEvent) error {
-		// serves static files from the provided public dir (if exists)
-		se.Router.GET("/{path...}", apis.Static(os.DirFS("./pb_public"), false))
+		// When Cloudflare hosts the site, don't also serve it here so as to reduce any attack surface.
+		if !backend.deployCF {
+			se.Router.GET("/{path...}", apis.Static(os.DirFS("./pb_public"), false))
+		}
 
 		se.Router.GET("/api/v1/bgg-wishlist", func(e *core.RequestEvent) error {
 			records, err := backend.FindRecordsByFilter(
