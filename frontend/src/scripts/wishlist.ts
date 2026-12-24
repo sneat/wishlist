@@ -8,6 +8,20 @@
   const searchClearButton = document.getElementById("search-clear");
   let updateQueryParamsTimeout: number | null = null;
 
+  const PRICE_LABELS: Record<string, string> = {
+    '0-20': 'Under $20',
+    '20-40': '$20-$40',
+    '40-60': '$40-$60',
+    '60-80': '$60-$80',
+    '80-999': '$80+'
+  };
+  const TIME_LABELS: Record<string, string> = {
+    '0-30': 'Quick (<30min)',
+    '30-60': 'Short (30-60min)',
+    '60-120': 'Medium (60-120min)',
+    '120-999': 'Long (120+min)'
+  };
+
   function updateSearchClearButton() {
     if (searchInput && searchClearButton) {
       if (searchInput.value.trim()) {
@@ -142,12 +156,12 @@
 
     const priceParam = params.get("price");
     if (priceParam) {
-      advancedFilters.priceRanges = priceParam.split(',');
+      advancedFilters.priceRanges = priceParam.split(',').filter(r => Object.hasOwn(PRICE_LABELS, r));
     }
 
     const timeParam = params.get("time");
     if (timeParam) {
-      advancedFilters.timeRanges = timeParam.split(',');
+      advancedFilters.timeRanges = timeParam.split(',').filter(r => Object.hasOwn(TIME_LABELS, r));
     }
 
     // Sync with modal
@@ -181,87 +195,59 @@
     });
   }
 
+  // Values can come from the URL, so set them as text and data attributes, never as HTML.
+  function createBadge(label: string, type: string, value = ''): HTMLButtonElement {
+    const badge = document.createElement('button');
+    badge.className = 'filter-badge px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-800 dark:text-indigo-200 text-sm flex items-center gap-2 cursor-pointer';
+    badge.innerHTML = `<span></span>
+      <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-4 remove-filter">
+        <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
+      </svg>`;
+    badge.querySelector('span')!.textContent = label;
+    for (const el of [badge, badge.querySelector('svg')!]) {
+      el.dataset.filterType = type;
+      el.dataset.filterValue = value;
+    }
+    return badge;
+  }
+
   function updateFilterBadges() {
     const badgesContainer = document.getElementById('filter-badges');
     if (!badgesContainer) return;
 
-    badgesContainer.innerHTML = '';
-
-    const badges: string[] = [];
+    const badges: HTMLButtonElement[] = [];
 
     if (advancedFilters.showOnlyNew) {
-      badges.push(`<button class="filter-badge px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-800 dark:text-indigo-200 text-sm flex items-center gap-2 cursor-pointer" data-filter-type="showOnlyNew">
-        <span>New games</span>
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-4 remove-filter" data-filter-type="showOnlyNew">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-        </svg>
-      </button>`);
+      badges.push(createBadge('New games', 'showOnlyNew'));
     }
 
     if (advancedFilters.showOnlyOwned) {
-      badges.push(`<button class="filter-badge px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-800 dark:text-indigo-200 text-sm flex items-center gap-2 cursor-pointer" data-filter-type="showOnlyOwned">
-        <span>Owned games</span>
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-4 remove-filter" data-filter-type="showOnlyOwned">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-        </svg>
-      </button>`);
+      badges.push(createBadge('Owned games', 'showOnlyOwned'));
     }
 
     if (advancedFilters.playerCount) {
-      badges.push(`<button class="filter-badge px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-800 dark:text-indigo-200 text-sm flex items-center gap-2 cursor-pointer" data-filter-type="playerCount">
-        <span>${advancedFilters.playerCount} player${advancedFilters.playerCount > 1 ? 's' : ''}</span>
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-4 remove-filter" data-filter-type="playerCount">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-        </svg>
-      </button>`);
+      badges.push(createBadge(`${advancedFilters.playerCount} player${advancedFilters.playerCount > 1 ? 's' : ''}`, 'playerCount'));
     }
 
+    const priorityLabels = ['', 'Must have', 'Love to have', 'Like to have', 'Thinking about it'];
     advancedFilters.priorities.forEach(priority => {
-      const labels = ['', 'Must have', 'Love to have', 'Like to have', 'Thinking about it'];
-      badges.push(`<button class="filter-badge px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-800 dark:text-indigo-200 text-sm flex items-center gap-2 cursor-pointer" data-filter-type="priority" data-filter-value="${priority}">
-        <span>${labels[priority]}</span>
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-4 remove-filter" data-filter-type="priority" data-filter-value="${priority}">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-        </svg>
-      </button>`);
+      badges.push(createBadge(priorityLabels[priority], 'priority', `${priority}`));
     });
 
     advancedFilters.priceRanges.forEach(range => {
-      const labels: Record<string, string> = {
-        '0-20': 'Under $20',
-        '20-40': '$20-$40',
-        '40-60': '$40-$60',
-        '60-80': '$60-$80',
-        '80-999': '$80+'
-      };
-      badges.push(`<button class="filter-badge px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-800 dark:text-indigo-200 text-sm flex items-center gap-2 cursor-pointer" data-filter-type="price" data-filter-value="${range}">
-        <span>${labels[range]}</span>
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-4 remove-filter" data-filter-type="price" data-filter-value="${range}">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-        </svg>
-      </button>`);
+      badges.push(createBadge(PRICE_LABELS[range], 'price', range));
     });
 
     advancedFilters.timeRanges.forEach(range => {
-      const labels: Record<string, string> = {
-        '0-30': 'Quick (<30min)',
-        '30-60': 'Short (30-60min)',
-        '60-120': 'Medium (60-120min)',
-        '120-999': 'Long (120+min)'
-      };
-      badges.push(`<button class="filter-badge px-3 py-1 rounded-full bg-indigo-100 dark:bg-indigo-900 text-indigo-800 dark:text-indigo-200 text-sm flex items-center gap-2 cursor-pointer" data-filter-type="time" data-filter-value="${range}">
-        <span>${labels[range]}</span>
-        <svg xmlns="http://www.w3.org/2000/svg" fill="none" viewBox="0 0 24 24" stroke-width="2" stroke="currentColor" class="size-4 remove-filter" data-filter-type="time" data-filter-value="${range}">
-          <path stroke-linecap="round" stroke-linejoin="round" d="M6 18 18 6M6 6l12 12" />
-        </svg>
-      </button>`);
+      badges.push(createBadge(TIME_LABELS[range], 'time', range));
     });
 
+    badgesContainer.replaceChildren(...badges);
+
     if (badges.length > 0) {
-      badgesContainer.innerHTML = badges.join('');
       badgesContainer.classList.remove('hidden');
 
-      badgesContainer.querySelectorAll('.filter-badge').forEach(badge => {
+      badges.forEach(badge => {
         badge.addEventListener('click', (e) => {
           const target = e.target as HTMLElement;
           if (target.classList.contains('remove-filter')) {

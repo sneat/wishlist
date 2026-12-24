@@ -170,8 +170,8 @@ function isUpdatedGame(game: BoardGame): boolean {
 <GameDetailsModal />
 <FilterModal />
 
-<!-- Store wishlist data for client-side access -->
-<script id="wishlist-data" type="application/json" is:inline set:html={JSON.stringify(wishlist)}></script>
+<!-- Store wishlist data for client-side access. Escaping < stops a game name closing the script tag. -->
+<script id="wishlist-data" type="application/json" is:inline set:html={JSON.stringify(wishlist).replace(/</g, '\\u003c')}></script>
 
 <script>
   import '../scripts/wishlist.ts';

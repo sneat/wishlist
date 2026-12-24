@@ -238,7 +238,7 @@ These variables will be used when the backend builds the frontend. If not set:
 When the backend starts, it will:
 
 - Listen on `http://127.0.0.1:8090` by default.
-- Serve static files from `pb_public/` (including the built frontend).
+- Serve static files from `pb_public/` (including the built frontend), unless Cloudflare hosts it.
 - Register scheduled jobs to:
   - Sync wishlist / collection data from BGG.
   - Sync prices from Board Game Oracle for the configured `COUNTRY_CODE`.
@@ -322,7 +322,7 @@ The backend will:
 
 ### Hosting the frontend on Cloudflare (optional)
 
-The frontend is a static site. If Cloudflare credentials are set, the backend uploads every build to Cloudflare Workers, so the backend doesn't need to be public.
+The frontend is a static site. If Cloudflare credentials are set, the backend uploads every build to Cloudflare Workers, so the backend doesn't need to be public. The backend then serves only the API and admin UI, not the site.
 
 1. In the Cloudflare dashboard, go to **My Profile → API Tokens → Create Token** and use the **Edit Cloudflare Workers** template.
 2. Copy your **Account ID** from the account home page.
