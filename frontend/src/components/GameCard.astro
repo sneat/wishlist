@@ -16,6 +16,7 @@ const { game, isNew, isUpdated } = Astro.props;
   data-name={game.name.toLowerCase()}
   data-owned={game.isOwned ? "true" : "false"}
   data-players={game.players}
+  data-best-players={game.bestPlayerCount}
   data-playtime={game.playingTime}
   data-priority={game.priority}
   data-price={game.price}

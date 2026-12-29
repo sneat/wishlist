@@ -53,6 +53,7 @@
     showOnlyNew: false,
     showOnlyOwned: false,
     playerCount: null as number | null,
+    bestCount: null as number | null,
     priorities: [] as number[],
     priceRanges: [] as string[],
     timeRanges: [] as string[],
@@ -91,6 +92,12 @@
         params.set("players", advancedFilters.playerCount.toString());
       } else {
         params.delete("players");
+      }
+
+      if (advancedFilters.bestCount !== null) {
+        params.set("best", advancedFilters.bestCount.toString());
+      } else {
+        params.delete("best");
       }
 
       if (advancedFilters.priorities.length > 0) {
@@ -144,25 +151,17 @@
       ownedButton.classList.toggle("dark:text-white", !onlyOwned);
     }
 
-    const playersParam = params.get("players");
-    if (playersParam) {
-      advancedFilters.playerCount = parseInt(playersParam);
-    }
+    // Reset filters missing from the URL, so going back clears them.
+    advancedFilters.playerCount = parseInt(params.get("players") || "") || null;
 
-    const priorityParam = params.get("priority");
-    if (priorityParam) {
-      advancedFilters.priorities = priorityParam.split(',').map(p => parseInt(p));
-    }
+    const bestParam = params.get("best") || "";
+    advancedFilters.bestCount = /^[1-6]$/.test(bestParam) ? Number(bestParam) : null;
 
-    const priceParam = params.get("price");
-    if (priceParam) {
-      advancedFilters.priceRanges = priceParam.split(',').filter(r => Object.hasOwn(PRICE_LABELS, r));
-    }
+    advancedFilters.priorities = (params.get("priority") || "").split(',').map(p => parseInt(p)).filter(p => p >= 1 && p <= 4);
 
-    const timeParam = params.get("time");
-    if (timeParam) {
-      advancedFilters.timeRanges = timeParam.split(',').filter(r => Object.hasOwn(TIME_LABELS, r));
-    }
+    advancedFilters.priceRanges = (params.get("price") || "").split(',').filter(r => Object.hasOwn(PRICE_LABELS, r));
+
+    advancedFilters.timeRanges = (params.get("time") || "").split(',').filter(r => Object.hasOwn(TIME_LABELS, r));
 
     // Sync with modal
     if ((window as any).setFilterState) {
@@ -170,15 +169,14 @@
     }
   }
 
-  function matchesPlayerCountRange(playersStr: string, targetCount: number): boolean {
-    // Parse "2-4", "1-6", "4", etc.
-    const match = playersStr.match(/(\d+)(?:-(\d+))?/);
-    if (!match) return false;
-
-    const min = parseInt(match[1]);
-    const max = match[2] ? parseInt(match[2]) : min;
-
-    return targetCount >= min && targetCount <= max;
+  function matchesCount(players: string, targetCount: number): boolean {
+    // Parse "2-4", "4", "Best with 4 players", "Best with 4, 6, 8–9 players", "Best with 4–6+ players", etc.
+    return [...players.matchAll(/(\d+)(?:[–-](\d+))?(\+)?/g)].some(([, from, to, open]) => {
+      const min = Number(from);
+      const max = open ? Infinity : Number(to || from);
+      // The last button is "6+"
+      return targetCount === 6 ? max >= 6 : targetCount >= min && targetCount <= max;
+    });
   }
 
   function matchesPriceRange(price: number, ranges: string[]): boolean {
@@ -226,7 +224,11 @@
     }
 
     if (advancedFilters.playerCount) {
-      badges.push(createBadge(`${advancedFilters.playerCount} player${advancedFilters.playerCount > 1 ? 's' : ''}`, 'playerCount'));
+      badges.push(createBadge(`${advancedFilters.playerCount}${advancedFilters.playerCount === 6 ? '+' : ''} player${advancedFilters.playerCount > 1 ? 's' : ''}`, 'playerCount'));
+    }
+
+    if (advancedFilters.bestCount) {
+      badges.push(createBadge(`Best with ${advancedFilters.bestCount}${advancedFilters.bestCount === 6 ? '+' : ''}`, 'bestCount'));
     }
 
     const priorityLabels = ['', 'Must have', 'Love to have', 'Like to have', 'Thinking about it'];
@@ -288,6 +290,9 @@
       case 'playerCount':
         advancedFilters.playerCount = null;
         break;
+      case 'bestCount':
+        advancedFilters.bestCount = null;
+        break;
       case 'priority':
         advancedFilters.priorities = advancedFilters.priorities.filter(p => p !== parseInt(value));
         break;
@@ -326,8 +331,11 @@
 
       let matchesPlayerCount = true;
       if (advancedFilters.playerCount) {
-        matchesPlayerCount = matchesPlayerCountRange(players, advancedFilters.playerCount);
+        matchesPlayerCount = matchesCount(players, advancedFilters.playerCount);
       }
+
+      const matchesBest = !advancedFilters.bestCount ||
+        matchesCount(game.dataset.bestPlayers || "", advancedFilters.bestCount);
 
       let matchesPriority = true;
       if (advancedFilters.priorities.length > 0) {
@@ -362,7 +370,7 @@
       }
 
       if (matchesSearch && matchesNewFilter && matchesOwnedFilter &&
-          matchesPlayerCount && matchesPriority && matchesPrice && matchesTime) {
+          matchesPlayerCount && matchesBest && matchesPriority && matchesPrice && matchesTime) {
         game.style.display = "";
       } else {
         game.style.display = "none";
@@ -452,6 +460,7 @@
     // Reapply query params and filter games when navigating back/forward
     applyQueryParams();
     filterGames();
+    updateFilterBadges();
   });
 
   // Initial filter application
