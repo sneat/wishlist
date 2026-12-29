@@ -7,6 +7,8 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"slices"
+	"strings"
 	"time"
 )
 
@@ -141,8 +143,7 @@ func (b *Backend) ensureDependencies(mode buildMode) error {
 		With("reason", reason).
 		Info("Installing frontend dependencies")
 
-	cmd := exec.Command("npm", "ci", "--prefer-offline", "--no-audit", "--no-fund")
-	cmd.Dir = b.buildDir
+	cmd := b.npmCommand(false, "ci", "--prefer-offline", "--no-audit", "--no-fund")
 
 	if output, err := cmd.CombinedOutput(); err != nil {
 		b.Logger().
@@ -171,9 +172,19 @@ func (b *Backend) ensureDependencies(mode buildMode) error {
 	return nil
 }
 
-func (b *Backend) runNpm(script string) error {
-	cmd := exec.Command("npm", "run", script)
+// npmCommand prepares an npm command without our credentials in its environment, as npm packages
+// can run any code. Only deploys get the Cloudflare ones.
+func (b *Backend) npmCommand(deploy bool, args ...string) *exec.Cmd {
+	cmd := exec.Command("npm", args...)
 	cmd.Dir = b.buildDir
+	cmd.Env = slices.DeleteFunc(os.Environ(), func(kv string) bool {
+		return strings.HasPrefix(kv, "BGG_") || (!deploy && strings.HasPrefix(kv, "CLOUDFLARE_"))
+	})
+	return cmd
+}
+
+func (b *Backend) runNpm(script string) error {
+	cmd := b.npmCommand(script == "deploy", "run", script)
 
 	if output, err := cmd.CombinedOutput(); err != nil {
 		b.Logger().

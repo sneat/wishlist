@@ -3,6 +3,7 @@ package internal
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -116,5 +117,46 @@ func TestShouldInstallDeps(t *testing.T) {
 				t.Fatalf("install required but reason is empty")
 			}
 		})
+	}
+}
+
+func TestNpmOnlyGetsNeededCredentials(t *testing.T) {
+	// A fake npm that saves its environment to a file named after its second argument.
+	bin, out, dir := t.TempDir(), t.TempDir(), t.TempDir()
+	if err := os.WriteFile(filepath.Join(bin, "npm"), []byte("#!/bin/sh\nenv > \"$NPM_OUT/$2\"\n[ \"$1\" != ci ] || mkdir node_modules\n"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(dir, "package-lock.json"), []byte("{}"), 0o644); err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv("PATH", bin+string(os.PathListSeparator)+os.Getenv("PATH"))
+	t.Setenv("NPM_OUT", out)
+	t.Setenv("PUBLIC_API_URL", "http://example.com")
+	t.Setenv("BGG_AUTH_TOKEN", "x")
+	t.Setenv("BGG_PASSWORD", "x")
+	t.Setenv("CLOUDFLARE_API_TOKEN", "x")
+
+	b := newTestBackend(t)
+	b.buildDir = dir
+	b.deployCF = true
+	if err := b.buildFrontend(buildModeCached); err != nil {
+		t.Fatal(err)
+	}
+
+	for command, wantCloudflare := range map[string]bool{"--prefer-offline": false, "build": false, "deploy": true} {
+		data, err := os.ReadFile(filepath.Join(out, command))
+		if err != nil {
+			t.Fatal(err)
+		}
+		env := "\n" + string(data)
+		if strings.Contains(env, "\nBGG_") {
+			t.Errorf("%s got BGG credentials", command)
+		}
+		if got := strings.Contains(env, "\nCLOUDFLARE_API_TOKEN="); got != wantCloudflare {
+			t.Errorf("%s got Cloudflare token = %v, want %v", command, got, wantCloudflare)
+		}
+		if !strings.Contains(env, "\nPUBLIC_API_URL=") {
+			t.Errorf("%s is missing PUBLIC_API_URL", command)
+		}
 	}
 }
